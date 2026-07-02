@@ -1,0 +1,79 @@
+import hashlib
+import hmac
+import time
+
+# Предполагаемый секретный ключ сервера. В реальной системе хранится безопасно.
+SERVER_SECRET_KEY = b'supersecretkeyformoscowinternet'
+
+def generate_access_token(user_id: str, expiration_time: int) -> str:
+    """
+    Генерирует уникальный токен доступа для пользователя.
+
+    :param user_id: Уникальный идентификатор пользователя.
+    :param expiration_time: Время в формате Unix timestamp, до которого токен действителен.
+    :return: Строка токена доступа.
+    """
+    message = f"{user_id}:{expiration_time}".encode('utf-8')
+    # Генерируем HMAC-SHA256 для обеспечения целостности и аутентичности сообщения.
+    # Это гарантирует, что токен не был подделан.
+    signature = hmac.new(SERVER_SECRET_KEY, message, hashlib.sha256).hexdigest()
+    return f"{message.decode('utf-8')}:{signature}"
+
+def verify_access_token(token: str) -> bool:
+    """
+    Проверяет валидность предоставленного токена доступа.
+
+    :param token: Токен доступа для проверки.
+    :return: True, если токен действителен, иначе False.
+    """
+    try:
+        user_id_and_expiration, provided_signature = token.rsplit(':', 1)
+        user_id, expiration_time_str = user_id_and_expiration.split(':', 1)
+        expiration_time = int(expiration_time_str)
+
+        # Проверяем, не истек ли срок действия токена.
+        if expiration_time < time.time():
+            return False
+
+        # Перегенерируем подпись, используя тот же секретный ключ и сообщение.
+        expected_signature = hmac.new(SERVER_SECRET_KEY, user_id_and_expiration.encode('utf-8'), hashlib.sha256).hexdigest()
+
+        # Сравниваем вычисленную подпись с предоставленной.
+        # Используем hmac.compare_digest для безопасного сравнения строк,
+        # чтобы предотвратить атаки по времени.
+        return hmac.compare_digest(expected_signature, provided_signature)
+
+    except ValueError:
+        # Обработка некорректного формата токена.
+        return False
+
+# Пример использования:
+if __name__ == "__main__":
+    user = "user123"
+    # Токен действителен в течение 1 часа
+    valid_until = int(time.time()) + 3600
+    access_token = generate_access_token(user, valid_until)
+    print(f"Сгенерированный токен: {access_token}")
+
+    # Проверка действительного токена
+    if verify_access_token(access_token):
+        print("Токен действителен.")
+    else:
+        print("Токен недействителен.")
+
+    # Проверка просроченного токена (имитация)
+    expired_token = generate_access_token(user, int(time.time()) - 100)
+    print(f"\nПросроченный токен: {expired_token}")
+    if verify_access_token(expired_token):
+        print("Просроченный токен действителен (ожидалась ошибка).")
+    else:
+        print("Просроченный токен недействителен (как и ожидалось).")
+
+    # Проверка токена с измененной подписью (имитация)
+    parts = access_token.split(':')
+    tampered_token = f"{parts[0]}:{parts[1]}:{parts[2]}abc"
+    print(f"\nПоврежденный токен: {tampered_token}")
+    if verify_access_token(tampered_token):
+        print("Поврежденный токен действителен (ожидалась ошибка).")
+    else:
+        print("Поврежденный токен недействителен (как и ожидалось).")
